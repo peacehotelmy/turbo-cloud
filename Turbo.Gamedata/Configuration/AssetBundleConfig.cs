@@ -60,6 +60,14 @@ public sealed class AssetBundleConfig
     /// </summary>
     public bool SyncAfterCheck { get; init; } = true;
 
+    /// <summary>
+    /// Whether a sync the release timer started (<see cref="SyncAfterCheck"/>) is followed, once it
+    /// finishes, by a publish to every publish target, so new bundles reach the asset host without
+    /// staff pressing Publish. Off by default: a publish sends files to places staff may want to
+    /// look at first.
+    /// </summary>
+    public bool PublishAfterSync { get; init; }
+
     /// <summary>Files downloaded from Habbo at once during a sync.</summary>
     public int DownloadConcurrency { get; init; } = 6;
 

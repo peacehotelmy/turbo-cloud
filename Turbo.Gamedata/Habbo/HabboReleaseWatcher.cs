@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Turbo.Gamedata.Assets.Publishing;
 using Turbo.Gamedata.Configuration;
 using Turbo.Primitives.Gamedata;
 using Turbo.Primitives.Players;
@@ -16,12 +17,14 @@ namespace Turbo.Gamedata.Habbo;
 /// Asks Habbo for a new release every <see cref="GamedataConfig.ReleaseCheckMinutes"/>, from
 /// startup on. It only finds releases: the panel shows one waiting, and staff take it in after
 /// looking at what it changes. Each silo checks; a release found twice is kept once. A check that
-/// answered goes on to sync the asset bundles (<see cref="IAssetSyncService.StartAfterCheck"/>).
+/// answered goes on to sync the asset bundles (<see cref="IAssetSyncService.StartAfterCheck"/>),
+/// and that sync to a publish when it is set to (<see cref="AssetPublishAfterSync"/>).
 /// </summary>
 internal sealed class HabboReleaseWatcher(
     IHabboReleaseService releases,
     IHabboClientService client,
     IAssetSyncService assets,
+    AssetPublishAfterSync publishAfterSync,
     IOptions<GamedataConfig> config,
     ILogger<HabboReleaseWatcher> logger
 ) : BackgroundService
@@ -88,7 +91,9 @@ internal sealed class HabboReleaseWatcher(
                 );
 
             // The timer is no player's: a sync it starts is the server's own (player 0).
-            assets.StartAfterCheck(PlayerId.Parse(0));
+            var server = PlayerId.Parse(0);
+
+            publishAfterSync.Follow(assets.StartAfterCheck(server), server, ct);
         }
         catch (HttpRequestException ex)
         {

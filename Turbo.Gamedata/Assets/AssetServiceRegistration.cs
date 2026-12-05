@@ -60,6 +60,7 @@ internal static class AssetServiceRegistration
         services.AddSingleton<PublishedPets>();
         services.AddSingleton<PublishedFurnitureIcons>();
         services.AddSingleton<IAssetPublishService, AssetPublishService>();
+        services.AddSingleton<AssetPublishAfterSync>();
 
         return services;
     }

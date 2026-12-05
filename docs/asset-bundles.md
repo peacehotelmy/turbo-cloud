@@ -365,6 +365,7 @@ Each lists how many, and up to `CheckSampleLimit` of them.
 | `Directory` | `assets` | Where bundles are kept. |
 | `GordonFileUrl` | `https://images.habbo.{domain}/gordon/flash-assets-{revision}/{name}` | Where Habbo's client libraries and effect map are. |
 | `SyncAfterCheck` | `true` | Sync after a Habbo check. |
+| `PublishAfterSync` | `false` | After a sync the release timer started finishes, publish to every target (`Turbo.Gamedata/Assets/Publishing/AssetPublishAfterSync.cs`). |
 | `DownloadConcurrency` | `6` | Downloads at once. |
 | `ConvertConcurrency` | `4` | Conversions at once. |
 | `PublishConcurrency` | `4` | Uploads at once. |
