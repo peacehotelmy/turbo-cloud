@@ -21,12 +21,13 @@ using Turbo.Web.Sessions;
 namespace Turbo.Web.Api;
 
 /// <summary>
-/// The site's account side: who is here, choosing a name to finish signing up, Play (a fresh
-/// single-use login ticket in the client's address), and signing out.
+/// The site's account side: who is here, choosing a name to finish signing up, signing in and up
+/// with a password, Play (a fresh single-use login ticket in the client's address), and signing out.
 /// </summary>
 internal sealed class AccountEndpoints(
     IDbContextFactory<TurboDbContext> dbCtxFactory,
     WebAccounts accounts,
+    WebPasswords passwords,
     WebSessions sessions,
     PendingSignUps signUps,
     ILoginTicketService tickets,
@@ -47,6 +48,7 @@ internal sealed class AccountEndpoints(
                     Web.HotelName,
                     Web.RegistrationOpen,
                     Web.Discord.IsConfigured,
+                    Web.PasswordSignIn,
                     Web.ClientUrl.Contains("{ticket}", StringComparison.Ordinal)
                 )
             )
@@ -54,6 +56,10 @@ internal sealed class AccountEndpoints(
         api.MapGet("/me", MeAsync);
         api.MapGet("/names/{name}", NameAsync);
         api.MapPost("/sign-up", SignUpAsync).RequireRateLimiting(WebApiServer.SIGN_IN_POLICY);
+        api.MapPost("/auth/password", PasswordSignInAsync)
+            .RequireRateLimiting(WebApiServer.SIGN_IN_POLICY);
+        api.MapPost("/sign-up/password", PasswordSignUpAsync)
+            .RequireRateLimiting(WebApiServer.SIGN_IN_POLICY);
         api.MapPost("/play", PlayAsync);
         api.MapPost("/sign-out", SignOutAsync);
     }
@@ -123,11 +129,14 @@ internal sealed class AccountEndpoints(
                 "Your sign-up ran out. Sign in with Discord again."
             );
 
-        var gender = string.Equals(request.Gender, "female", StringComparison.OrdinalIgnoreCase)
-            ? AvatarGenderType.Female
-            : AvatarGenderType.Male;
         var created = await accounts
-            .CreateAsync(discord, request.Name ?? string.Empty, gender, AddressOf(http), ct)
+            .CreateAsync(
+                discord,
+                request.Name ?? string.Empty,
+                GenderOf(request.Gender),
+                AddressOf(http),
+                ct
+            )
             .ConfigureAwait(false);
 
         if (created.Created is not { } player)
@@ -137,15 +146,89 @@ internal sealed class AccountEndpoints(
             return Refused(StatusCodes.Status400BadRequest, created.Error ?? "That didn't work.");
         }
 
+        return await SignedInAsync(http, player, ct).ConfigureAwait(false);
+    }
+
+    private async Task<IResult> PasswordSignInAsync(
+        HttpContext http,
+        PasswordSignInRequest request,
+        CancellationToken ct
+    )
+    {
+        if (!Web.PasswordSignIn)
+            return Refused(
+                StatusCodes.Status403Forbidden,
+                "Signing in with a password isn't open here."
+            );
+
+        if (
+            await passwords.SignInAsync(request.Name, request.Password, ct).ConfigureAwait(false)
+            is not { } player
+        )
+            return Refused(StatusCodes.Status401Unauthorized, "Wrong name or password.");
+
+        return await SignedInAsync(http, player, ct).ConfigureAwait(false);
+    }
+
+    private async Task<IResult> PasswordSignUpAsync(
+        HttpContext http,
+        PasswordSignUpRequest request,
+        CancellationToken ct
+    )
+    {
+        if (!Web.PasswordSignIn)
+            return Refused(
+                StatusCodes.Status403Forbidden,
+                "Signing up with a password isn't open here."
+            );
+
+        if (!Web.RegistrationOpen)
+            return Refused(
+                StatusCodes.Status403Forbidden,
+                "New accounts aren't being made right now."
+            );
+
+        var created = await accounts
+            .CreateAsync(
+                request.Name ?? string.Empty,
+                request.Password ?? string.Empty,
+                GenderOf(request.Gender),
+                AddressOf(http),
+                ct
+            )
+            .ConfigureAwait(false);
+
+        if (created.Created is not { } player)
+            return Refused(StatusCodes.Status400BadRequest, created.Error ?? "That didn't work.");
+
+        return await SignedInAsync(http, player, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Starts the player's sign-in to the site, and answers who they are.</summary>
+    private async Task<IResult> SignedInAsync(
+        HttpContext http,
+        PlayerId player,
+        CancellationToken ct
+    )
+    {
         var (session, expires) = await sessions.StartAsync(player, ct).ConfigureAwait(false);
 
         WebCookies.Set(http, Web, WebCookies.SESSION, session, expires);
         WebCookies.Clear(http, WebCookies.SIGN_UP);
 
         return Results.Ok(
-            new MeResponse(await PlayerAsync(player, ct).ConfigureAwait(false), null, null)
+            new MeResponse(
+                await PlayerAsync(player, ct).ConfigureAwait(false),
+                await BanAsync(player, ct).ConfigureAwait(false),
+                null
+            )
         );
     }
+
+    private static AvatarGenderType GenderOf(string? gender) =>
+        string.Equals(gender, "female", StringComparison.OrdinalIgnoreCase)
+            ? AvatarGenderType.Female
+            : AvatarGenderType.Male;
 
     private async Task<IResult> PlayAsync(HttpContext http, CancellationToken ct)
     {

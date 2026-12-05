@@ -18,12 +18,13 @@ namespace Turbo.Web.Accounts;
 
 /// <summary>
 /// Players as the public site knows them: by the Discord account linked to them, and made from
-/// one. A new player is the hotel's own (<see cref="IPlayerAccountService"/>), with the link
-/// written beside it.
+/// one or with a password. A new player is the hotel's own (<see cref="IPlayerAccountService"/>),
+/// with the link or the password written beside it.
 /// </summary>
 public sealed class WebAccounts(
     IDbContextFactory<TurboDbContext> dbCtxFactory,
     IPlayerAccountService accounts,
+    WebPasswords passwords,
     IOwnerBootstrap owner,
     IWordFilter wordFilter,
     IPlayerNamePolicy namePolicy,
@@ -130,16 +131,7 @@ public sealed class WebAccounts(
         )
             return NewPlayerResult.Refused("This Discord account already has a player.");
 
-        var created = await accounts
-            .CreateAsync(
-                new NewPlayer(name, null, gender, null)
-                {
-                    Source = RegistrationSource.Site,
-                    RemoteAddress = address,
-                },
-                ct
-            )
-            .ConfigureAwait(false);
+        var created = await NewPlayerAsync(name, gender, address, ct).ConfigureAwait(false);
 
         if (created.Created is not { } player)
             return created;
@@ -166,6 +158,48 @@ public sealed class WebAccounts(
 
         return created;
     }
+
+    /// <summary>
+    /// A new player signing in with a password rather than Discord; or why not. The password is
+    /// checked before the player is made, so a refused one makes nobody.
+    /// </summary>
+    public async Task<NewPlayerResult> CreateAsync(
+        string name,
+        string password,
+        AvatarGenderType gender,
+        string address,
+        CancellationToken ct
+    )
+    {
+        if (WebPasswords.Check(password) is { } reason)
+            return NewPlayerResult.Refused(reason);
+
+        var created = await NewPlayerAsync(name, gender, address, ct).ConfigureAwait(false);
+
+        if (created.Created is not { } player)
+            return created;
+
+        await passwords.SetAsync(player, password, ct).ConfigureAwait(false);
+
+        logger.LogInformation("Player {PlayerId} signed up with a password", player);
+
+        return created;
+    }
+
+    private Task<NewPlayerResult> NewPlayerAsync(
+        string name,
+        AvatarGenderType gender,
+        string address,
+        CancellationToken ct
+    ) =>
+        accounts.CreateAsync(
+            new NewPlayer(name, null, gender, null)
+            {
+                Source = RegistrationSource.Site,
+                RemoteAddress = address,
+            },
+            ct
+        );
 
     private static string Clip(string username) =>
         username.Length <= PlayerDiscordLinkEntity.DISCORD_NAME_MAX_LENGTH

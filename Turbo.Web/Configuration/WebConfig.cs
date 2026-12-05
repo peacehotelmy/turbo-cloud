@@ -43,6 +43,13 @@ public sealed class WebConfig
     /// <summary>Whether a Discord account with no player yet may make one. Sign-ins work either way.</summary>
     public bool RegistrationOpen { get; init; } = true;
 
+    /// <summary>
+    /// Whether players may sign in with their hotel name and a password, beside Discord, and,
+    /// while <see cref="RegistrationOpen"/>, make an account that way. Passwords copied from a
+    /// Morningstar hotel's CMS work as they are.
+    /// </summary>
+    public bool PasswordSignIn { get; init; } = true;
+
     /// <summary>How long a sign-in to the site lasts.</summary>
     public int SessionDays { get; init; } = 30;
 

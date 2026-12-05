@@ -123,6 +123,7 @@ public sealed class PublicSiteTests : IAsyncDisposable
             config,
             NullLogger<DiscordOAuthClient>.Instance
         ));
+        services.AddSingleton<WebPasswords>();
         services.AddSingleton<WebAccounts>();
         services.AddSingleton<WebSessions>();
         services.AddSingleton<PendingSignUps>();
@@ -353,6 +354,134 @@ public sealed class PublicSiteTests : IAsyncDisposable
                 PlayDecision.Refuse("Vote for the hotel first.", "https://vote.example.com/")
             );
         }
+    }
+
+    private Task<HttpResponseMessage> PasswordSignUpAsync(string name, string password) =>
+        _browser.PostAsJsonAsync(
+            "/api/sign-up/password",
+            new
+            {
+                name,
+                password,
+                gender = "female",
+            },
+            Ct
+        );
+
+    private Task<HttpResponseMessage> PasswordSignInAsync(string name, string password) =>
+        _browser.PostAsJsonAsync("/api/auth/password", new { name, password }, Ct);
+
+    /// <summary>A player as an import leaves one: there, with a CMS's password hash beside them.</summary>
+    private async Task<int> ImportedPlayerAsync(string name, string hash)
+    {
+        await using var db = await _db.CreateDbContextAsync(Ct);
+
+        var player = new Turbo.Database.Entities.Players.PlayerEntity
+        {
+            Name = name,
+            Figure = "hr-100-61.hd-180-1",
+            Gender = Turbo.Primitives.Rooms.Enums.AvatarGenderType.Male,
+            PlayerStatus = Turbo.Primitives.Players.Enums.PlayerStatusType.Offline,
+        };
+
+        db.Players.Add(player);
+        await db.SaveChangesAsync(Ct);
+        db.PlayerPasswords.Add(
+            new Turbo.Database.Entities.Security.PlayerPasswordEntity
+            {
+                PlayerEntityId = player.Id,
+                PasswordHash = hash,
+                PlayerEntity = null!,
+            }
+        );
+        await db.SaveChangesAsync(Ct);
+
+        return player.Id;
+    }
+
+    [Fact]
+    public async Task ANewPlayer_SignsUpWithAPassword_AndSignsInWithItAgain_WhateverTheNamesCapitals()
+    {
+        await _server.StartAsync(Ct);
+
+        (await PasswordSignUpAsync("peaceful", "Peace123!"))
+            .StatusCode.Should()
+            .Be(HttpStatusCode.OK);
+
+        var id = (await MeAsync()).GetProperty("player").GetProperty("id").GetInt32();
+
+        await _browser.PostAsync("/api/sign-out", null, Ct);
+        (await MeAsync()).GetProperty("player").ValueKind.Should().Be(JsonValueKind.Null);
+
+        (await PasswordSignInAsync("PEACEFUL", "wrong-one"))
+            .StatusCode.Should()
+            .Be(HttpStatusCode.Unauthorized);
+        (await PasswordSignInAsync("nobody", "Peace123!"))
+            .StatusCode.Should()
+            .Be(HttpStatusCode.Unauthorized);
+        (await MeAsync()).GetProperty("player").ValueKind.Should().Be(JsonValueKind.Null);
+
+        (await PasswordSignInAsync("PEACEFUL", "Peace123!"))
+            .StatusCode.Should()
+            .Be(HttpStatusCode.OK);
+        (await MeAsync()).GetProperty("player").GetProperty("id").GetInt32().Should().Be(id);
+
+        await using var db = await _db.CreateDbContextAsync(Ct);
+        (await db.PlayerPasswords.SingleAsync(Ct))
+            .PasswordHash.Should()
+            .StartWith("$2y$12$", "hashed as AtomCMS hashes, never kept as typed");
+    }
+
+    [Fact]
+    public async Task APasswordTooShort_MakesNoPlayer()
+    {
+        await _server.StartAsync(Ct);
+
+        var refused = await PasswordSignUpAsync("peaceful", "abc");
+
+        refused.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await refused.Content.ReadAsStringAsync(Ct)).Should().Contain("at least 6");
+        (await PlayersAsync()).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task AnImportedAtomCmsPassword_SignsIn_AsPhpHashedIt()
+    {
+        await _server.StartAsync(Ct);
+
+        var id = await ImportedPlayerAsync(
+            "Cancer",
+            Turbo.Tests.Import.MorningstarImportPlayersTests.ALICE_PASSWORD_HASH
+        );
+
+        (await PasswordSignInAsync("cancer", "Peace12!"))
+            .StatusCode.Should()
+            .Be(HttpStatusCode.Unauthorized);
+        (await PasswordSignInAsync("cancer", "Peace123!"))
+            .StatusCode.Should()
+            .Be(HttpStatusCode.OK);
+        (await MeAsync()).GetProperty("player").GetProperty("id").GetInt32().Should().Be(id);
+    }
+
+    [Fact]
+    public async Task AnOldMd5Password_SignsInOnce_AndIsThenKeptAsBcrypt()
+    {
+        await _server.StartAsync(Ct);
+
+        // md5("oldpass1"), as an older CMS stored it.
+        await ImportedPlayerAsync("Oldtimer", "6eb30752bbe575d1ca15282bffac840f");
+
+        (await PasswordSignInAsync("Oldtimer", "oldpass1"))
+            .StatusCode.Should()
+            .Be(HttpStatusCode.OK);
+
+        await using (var db = await _db.CreateDbContextAsync(Ct))
+            (await db.PlayerPasswords.SingleAsync(Ct)).PasswordHash.Should().StartWith("$2y$12$");
+
+        await _browser.PostAsync("/api/sign-out", null, Ct);
+        (await PasswordSignInAsync("Oldtimer", "oldpass1"))
+            .StatusCode.Should()
+            .Be(HttpStatusCode.OK, "the same password, now checked against bcrypt");
     }
 
     [Fact]

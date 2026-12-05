@@ -1123,6 +1123,7 @@ public sealed class PluginWebRoutesTests : IAsyncDisposable
             NullLogger<DiscordOAuthClient>.Instance
         ));
         services.AddSingleton<WebAccounts>();
+        services.AddSingleton<WebPasswords>();
         services.AddSingleton<WebSessions>();
         services.AddSingleton<PendingSignUps>();
         services.AddSingleton<PlayerWebTokens>();

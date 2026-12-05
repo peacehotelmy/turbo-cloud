@@ -224,6 +224,8 @@ public class TurboDbContext(DbContextOptions<TurboDbContext> options)
     public DbSet<FilterWordEntity> FilterWords { get; init; }
     public DbSet<SecurityTicketEntity> SecurityTickets { get; init; }
     public DbSet<PlayerDiscordLinkEntity> PlayerDiscordLinks { get; init; }
+
+    public DbSet<PlayerPasswordEntity> PlayerPasswords { get; init; }
     public DbSet<WebSessionEntity> WebSessions { get; init; }
     public DbSet<HotelSettingEntity> HotelSettings { get; init; }
 

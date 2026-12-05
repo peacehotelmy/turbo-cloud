@@ -7,6 +7,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Turbo.Database.Entities.Permissions;
 using Turbo.Database.Entities.Players;
+using Turbo.Database.Entities.Security;
 using Turbo.Import.Morningstar.Formats;
 using Turbo.Primitives.Players;
 using Turbo.Primitives.Players.Enums;
@@ -17,12 +18,14 @@ namespace Turbo.Import.Morningstar.Steps;
 
 /// <summary>
 /// <c>users</c> to <c>players</c>, with what is one row a player besides: the wallet (credits and
-/// <c>users_currency</c>), Habbo Club, and the permission group of the player's rank. Ids are kept.
+/// <c>users_currency</c>), Habbo Club, the permission group of the player's rank, and the CMS
+/// password. Ids are kept.
 /// <para>
-/// Passwords, e-mail addresses and SSO tickets are not copied: Turbo's site signs players in
-/// itself, and a CMS that kept Morningstar's accounts writes its tickets to
-/// <c>security_tickets</c> for the same player id. A name the target would see as a second copy
-/// of another (the same in any case) gets the player's id appended.
+/// A password is copied as its hash, bcrypt or an old CMS's MD5, into <c>player_passwords</c>, so
+/// players sign in to Turbo's site with the password they had; a hash of another kind is left
+/// out. E-mail addresses and SSO tickets are not copied: a CMS that kept Morningstar's accounts
+/// writes its tickets to <c>security_tickets</c> for the same player id. A name the target would
+/// see as a second copy of another (the same in any case) gets the player's id appended.
 /// </para>
 /// </summary>
 internal sealed class PlayersStep : IImportStep
@@ -42,6 +45,7 @@ internal sealed class PlayersStep : IImportStep
         var clubs = ctx.Batch<PlayerSubscriptionEntity>("player_subscriptions").After(players);
         var groups = ctx.Batch<PlayerPermissionGroupEntity>("player_permission_groups")
             .After(players);
+        var passwords = ctx.Batch<PlayerPasswordEntity>("player_passwords").After(players);
 
         var names = new HashSet<string>(StringComparer.Ordinal);
 
@@ -143,6 +147,9 @@ internal sealed class PlayersStep : IImportStep
             if (Club(ctx, id, created, settings, memberships.GetValueOrDefault(id)) is { } club)
                 await clubs.AddAsync(club, ct).ConfigureAwait(false);
 
+            if (Password(ctx, id, row.Text("password").Trim()) is { } password)
+                await passwords.AddAsync(password, ct).ConfigureAwait(false);
+
             var rank = row.Int("rank", 1);
 
             if (rankGroups.TryGetValue(rank, out var group))
@@ -204,6 +211,48 @@ internal sealed class PlayersStep : IImportStep
         await wallets.FlushAsync(ct).ConfigureAwait(false);
         await clubs.FlushAsync(ct).ConfigureAwait(false);
         await groups.FlushAsync(ct).ConfigureAwait(false);
+        await passwords.FlushAsync(ct).ConfigureAwait(false);
+    }
+
+    private const int BCRYPT_LENGTH = 60;
+    private const int MD5_HEX_LENGTH = 32;
+
+    /// <summary>
+    /// The player's CMS password as Turbo's site reads it: a bcrypt hash (<c>$2a$</c>, <c>$2b$</c>,
+    /// <c>$2y$</c>) or an unsalted MD5, which the site replaces with bcrypt at the next sign-in.
+    /// None when the player has none, or one of another kind.
+    /// </summary>
+    private static PlayerPasswordEntity? Password(ImportContext ctx, int player, string hash)
+    {
+        if (hash.Length == 0)
+            return null;
+
+        var bcrypt =
+            hash.Length == BCRYPT_LENGTH
+            && (
+                hash.StartsWith("$2a$", StringComparison.Ordinal)
+                || hash.StartsWith("$2b$", StringComparison.Ordinal)
+                || hash.StartsWith("$2y$", StringComparison.Ordinal)
+            );
+        var md5 = hash.Length == MD5_HEX_LENGTH && hash.All(char.IsAsciiHexDigit);
+
+        if (!bcrypt && !md5)
+        {
+            ctx.Report.Note(
+                "password left out: neither bcrypt nor MD5, so the player sets a new one",
+                $"user {player}"
+            );
+
+            return null;
+        }
+
+        return new PlayerPasswordEntity
+        {
+            CreatedAt = ctx.Now,
+            PlayerEntityId = player,
+            PasswordHash = md5 ? hash.ToLowerInvariant() : hash,
+            PlayerEntity = null!,
+        };
     }
 
     /// <summary>

@@ -58,6 +58,7 @@ TRUNCATE TABLE player_chat_styles_owned;
 TRUNCATE TABLE player_club_gifts;
 TRUNCATE TABLE player_currencies;
 TRUNCATE TABLE player_discord_links;
+TRUNCATE TABLE player_passwords;
 TRUNCATE TABLE player_favorite_rooms;
 TRUNCATE TABLE player_navigator_collapsed_categories;
 TRUNCATE TABLE player_navigator_saved_searches;

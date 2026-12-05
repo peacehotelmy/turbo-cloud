@@ -24,6 +24,10 @@ public class MorningstarImportPlayersTests
 
     internal static long Unix(DateTimeOffset time) => time.ToUnixTimeSeconds();
 
+    /// <summary>"Peace123!" as AtomCMS stores it: PHP's <c>password_hash</c>, bcrypt cost 12.</summary>
+    internal const string ALICE_PASSWORD_HASH =
+        "$2y$12$I64vdDp75sjYeXtIG.dPVOS0pLYMwxZTLH0ytS9Ih2qNYJO8zSOM2";
+
     /// <summary>The options the host gives an import, from the default configuration.</summary>
     internal static MorningstarImportOptions Options(bool dryRun = false) =>
         ImportStartup.Options(
@@ -84,7 +88,7 @@ public class MorningstarImportPlayersTests
                 {
                     id = 10,
                     username = "Alice",
-                    password = "$2y$10$secret",
+                    password = ALICE_PASSWORD_HASH,
                     mail = "alice@example.test",
                     motto = "hello",
                     look = "hr-100-61.hd-180-1",
@@ -102,6 +106,7 @@ public class MorningstarImportPlayersTests
                 {
                     id = 11,
                     username = "Bob",
+                    password = "6EB30752BBE575D1CA15282BFFAC840F",
                     look = "hr-115-42.hd-195-19",
                     gender = "M",
                     rank = 1,
@@ -116,6 +121,7 @@ public class MorningstarImportPlayersTests
                 {
                     id = 12,
                     username = "alice",
+                    password = "plain text",
                     look = "",
                     gender = "M",
                     rank = 1,
@@ -386,6 +392,35 @@ public class MorningstarImportPlayersTests
         Assert.Contains(wallet, x => x.ActivityPointType == 0 && x.Amount == 300);
         Assert.Contains(wallet, x => x.ActivityPointType == 5 && x.Amount == 20);
         Assert.Contains(wallet, x => x.ActivityPointType == 103 && x.Amount == 7);
+    }
+
+    [Fact]
+    public async Task CMS_passwords_come_across_as_their_hashes_and_unknown_kinds_are_left_out()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var ms = Hotel();
+        using var target = new SqliteDb();
+        SeedGroups(target);
+
+        var report = await ImportAsync(ms, target);
+
+        await using var db = await target.CreateDbContextAsync(ct);
+
+        var passwords = await db.PlayerPasswords.ToDictionaryAsync(
+            x => x.PlayerEntityId,
+            x => x.PasswordHash,
+            ct
+        );
+
+        Assert.Equal(ALICE_PASSWORD_HASH, passwords[10]);
+        Assert.Equal("6eb30752bbe575d1ca15282bffac840f", passwords[11]);
+        Assert.False(passwords.ContainsKey(12));
+        Assert.Equal(
+            1,
+            report.NotesOf(
+                "password left out: neither bcrypt nor MD5, so the player sets a new one"
+            )
+        );
     }
 
     [Fact]

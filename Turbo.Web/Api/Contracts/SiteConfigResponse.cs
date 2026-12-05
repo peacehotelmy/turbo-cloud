@@ -5,5 +5,6 @@ public sealed record SiteConfigResponse(
     string HotelName,
     bool RegistrationOpen,
     bool DiscordReady,
+    bool PasswordReady,
     bool PlayReady
 );

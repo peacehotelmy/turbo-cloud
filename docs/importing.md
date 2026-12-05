@@ -94,7 +94,7 @@ room waits in the inventory. Each is counted in the report.
 
 ## What does not
 
-- **Passwords, e-mail addresses and SSO tickets.** See [Logging in](#logging-in-after-the-move).
+- **E-mail addresses and SSO tickets.** See [Logging in](#logging-in-after-the-move).
 - **Achievement progress.** Turbo counts achievements from facts it records itself
   ([Achievements](achievements.md)); the badges earned come across, the counters do not.
 - **The hotel's configuration** in `emulator_settings` and `emulator_texts`, the word filter, polls,
@@ -123,10 +123,16 @@ The log lists every rank and the group it went to, with why: read it in the dry 
 
 ## Logging in after the move
 
-Turbo's own site signs players in with Discord ([Public Site](public-site.md)), so it has no
-passwords to copy. A hotel that keeps its CMS keeps Morningstar's accounts there: the CMS goes on
-checking passwords against its own table and writes the login ticket for the same player id into
-Turbo's `security_tickets`, which the client then presents. Because ids are kept, nothing has to be
+Each player's CMS password comes across as its hash, into `player_passwords`, so players sign in
+to Turbo's own site ([Public Site](public-site.md)) with the name and password they had. bcrypt
+hashes (`$2a$`, `$2b$`, `$2y$`, what AtomCMS and most Laravel CMSes write) are checked as they are;
+an old CMS's unsalted MD5 is accepted once and replaced with bcrypt at that sign-in. A hash of any
+other kind is left out, and the report counts it: those players sign in with Discord, or staff
+issue them a ticket.
+
+A hotel that keeps its CMS instead keeps Morningstar's accounts there: the CMS goes on checking
+passwords against its own table and writes the login ticket for the same player id into Turbo's
+`security_tickets`, which the client then presents. Because ids are kept, nothing has to be
 mapped.
 
 ## Furniture and its definitions

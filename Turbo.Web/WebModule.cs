@@ -14,8 +14,9 @@ using Turbo.Web.Sessions;
 namespace Turbo.Web;
 
 /// <summary>
-/// The public site's server side: signing in with Discord, which makes a player the first time,
-/// and Play, which opens the client with a fresh login ticket. Its own HTTP API beside the silo,
+/// The public site's server side: signing in with Discord or a password, either of which can make
+/// a player the first time, and Play, which opens the client with a fresh login ticket. Its own
+/// HTTP API beside the silo,
 /// for the site (<c>turbo-web</c>) on its own domain. Off unless <c>Turbo:Web:Enabled</c>.
 /// </summary>
 public sealed class WebModule : IHostPluginModule
@@ -31,6 +32,7 @@ public sealed class WebModule : IHostPluginModule
             http.Timeout = TimeSpan.FromSeconds(15)
         );
         services.AddSingleton<WebAccounts>();
+        services.AddSingleton<WebPasswords>();
         services.AddSingleton<WebSessions>();
         services.AddSingleton<PendingSignUps>();
         services.AddSingleton<IPlayerWebTokens, PlayerWebTokens>();

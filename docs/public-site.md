@@ -13,8 +13,9 @@
 The public site is the hotel's front door, on its own domain (for example `example.com`), apart
 from the admin panel. People:
 
-1. **sign in with Discord.** Anyone with a Discord account can sign in.
-2. **choose their name the first time.** The site suggests their Discord name, fitted to Turbo's
+1. **sign in with Discord, or with their hotel name and a password.** Anyone with a Discord
+   account can sign in; anyone can make an account with a password at `/register`.
+2. **choose their name the first time** with Discord. The site suggests their Discord name, fitted to Turbo's
    name rules, and checks names as they type. They also pick a gender, and get that gender's
    default look. This makes their player.
 3. **press Play.** The client opens inside the page, from its own subdomain (for example
@@ -47,6 +48,15 @@ It has two parts:
   the address (`docs/plugin-web-routes.md` §3).
 - **Links.** `player_discord_links` ties one Discord account to one player. The player's Discord
   username is refreshed on each sign-in.
+- **Passwords.** `POST /api/auth/password` (`{name, password}`) signs in with the hotel name, in any
+  case, and its password; a wrong name and a wrong password get the same answer and take as long.
+  `POST /api/sign-up/password` (`{name, password, gender}`) makes a player, under the same name
+  rules and registration policies as a Discord sign-up, and signs them in. A password is at least
+  6 characters, as AtomCMS asks, and at most 72 bytes, as far as bcrypt reads.
+  `player_passwords` keeps one bcrypt hash a player, in PHP's `$2y$` form at cost 12, so the hashes a
+  Morningstar import copies from AtomCMS work unchanged ([Importing](importing.md)). An unsalted MD5
+  from an older CMS is accepted once and replaced with bcrypt. A player may have a password, a
+  Discord account, or both; either signs in to the same player.
 
 A name follows the same rules as the panel's **New player**: 3 to 15 letters, digits and
 `- = ? ! @ : . , _`, not starting with `@`, and nobody else's, whatever the capitals. When their
@@ -155,7 +165,8 @@ All settings live under `Turbo:Web`.
 | `HotelName` | `Turbo` | `TURBO_WEB_HOTEL_NAME` | The hotel's name, shown on the site. |
 | `ClientUrl` | empty | `TURBO_WEB_CLIENT_URL` | The client's address with `{ticket}` where the ticket goes. Empty, Play says the hotel can't be opened. |
 | `AvatarImageUrl` | empty | `TURBO_WEB_AVATAR_IMAGE_URL` | A picture of a player's look, with `{figure}`. Empty shows their initials. |
-| `RegistrationOpen` | `true` | `TURBO_WEB_REGISTRATION_OPEN` | Whether a Discord account without a player may make one. Existing players can sign in either way. |
+| `RegistrationOpen` | `true` | `TURBO_WEB_REGISTRATION_OPEN` | Whether a Discord account without a player, or someone at `/register`, may make one. Existing players can sign in either way. |
+| `PasswordSignIn` | `true` | | Whether players sign in with their hotel name and a password beside Discord, and may make an account that way while registration is open. Off, the site offers Discord only. |
 | `SessionDays` | `30` | | How long a sign-in to the site lasts. |
 | `PlayTicketMinutes` | `5` | | How long Play's ticket works. Its login uses it up anyway. |
 | `SignUpMinutes` | `15` | | How long someone has to choose a name after their first Discord sign-in. |
@@ -169,8 +180,9 @@ All settings live under `Turbo:Web`.
 
 - **A sign-up in progress lives in the server's memory.** If the server restarts while someone is
   choosing a name, they sign in with Discord again.
-- **One Discord account, one player.** The site never asks for an email or password. Losing
-  the Discord account means losing the way in; staff can still issue a ticket from the panel.
+- **One Discord account, one player.** The site never asks for an email. A player who signed up
+  with Discord and has no password, or forgot theirs, has no way to reset it from the site yet;
+  staff can still issue a ticket from the panel.
 - **The API answers only `/api`.** The site calls it on its own origin through nginx, the same as
   the panel. Only the Wired Variables and public rooms endpoints answer other sites' pages
   (CORS), as Habbo's do: any site by default, never with credentials; `WiredApi:AllowedOrigins`
